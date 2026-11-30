@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marginalia – a blog platform</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f6f8;--surface:#fff;--ink:#1c2430;--muted:#5d6878;--line:#d9dee6;--accent:#1f5f8b;--accent-ink:#fff;--danger:#b3261e;
+--serif:'Fraunces',Georgia,serif;--sans:'Source Sans 3',system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#12171e;--surface:#1a212b;--ink:#e8ecf2;--muted:#9aa5b5;--line:#2c3644;--accent:#6fb0e0;--accent-ink:#0d1722;--danger:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--sans)}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar{max-width:760px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{font:700 1.5rem var(--serif);color:var(--ink);text-decoration:none;margin-right:auto}
+main{max-width:760px;margin:0 auto;padding:28px 20px 80px}
+h1,h2{font-family:var(--serif);line-height:1.2;margin:0 0 .5em}
+h1{font-size:2.1rem}h2{font-size:1.35rem}
+.btn{font:600 .95rem var(--sans);border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);padding:8px 16px;border-radius:6px;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.danger{background:transparent;border-color:var(--danger);color:var(--danger)}
+.btn.small{padding:4px 10px;font-size:.85rem}
+.entry{padding:22px 0;border-bottom:1px solid var(--line)}
+.entry h2 a{color:var(--ink);text-decoration:none}.entry h2 a:hover{color:var(--accent)}
+.meta{color:var(--muted);font-size:.9rem}
+.excerpt{margin:.4em 0 0}
+.body{font-family:var(--serif);font-weight:500;font-size:1.1rem;line-height:1.75;white-space:pre-wrap;margin:1.2em 0 2em}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+textarea{min-height:140px;resize:vertical}
+textarea.big{min-height:320px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:24px;max-width:440px}
+.err{color:var(--danger);margin:12px 0 0;min-height:1.4em}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.comments{margin-top:36px;border-top:2px solid var(--ink);padding-top:20px}
+.comment{padding:14px 0;border-bottom:1px solid var(--line)}
+.comment p{margin:.3em 0;white-space:pre-wrap}
+.empty{color:var(--muted);padding:24px 0}
+.who{color:var(--muted);font-size:.95rem}
+</style>
+</head>
+<body>
+<header><div class="bar" id="nav"></div></header>
+<main id="view" aria-live="polite"></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (d) => new Date(d.replace(' ','T') + 'Z').toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+let token = localStorage.getItem('token');
+let user = JSON.parse(localStorage.getItem('user') || 'null');
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch('/api' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) logout(false);
+    throw new Error(data.error || 'Something went wrong.');
+  }
+  return data;
+}
+function setSession(t, u) { token = t; user = u; localStorage.setItem('token', t); localStorage.setItem('user', JSON.stringify(u)); }
+function logout(go = true) { token = null; user = null; localStorage.clear(); if (go) location.hash = '#/'; else render(); }
+
+function nav() {
+  $('#nav').innerHTML = `<a class="brand" href="#/">Marginalia</a>` + (user
+    ? `<span class="who">Signed in as ${esc(user.username)}</span><a class="btn small" href="#/new">Write a post</a><button class="btn small ghost" id="out">Log out</button>`
+    : `<a class="btn small ghost" href="#/login">Log in</a><a class="btn small" href="#/register">Create account</a>`);
+  const o = $('#out'); if (o) o.onclick = () => logout();
+}
+
+const views = {
+  async home() {
+    const posts = await api('/posts');
+    return `<h1>Latest posts</h1>` + (posts.length ? posts.map(p => `
+      <article class="entry">
+        <h2><a href="#/post/${p.id}">${esc(p.title)}</a></h2>
+        <div class="meta">${esc(p.author)} on ${fmt(p.created_at)} · ${p.comment_count} comment${p.comment_count === 1 ? '' : 's'}</div>
+        <p class="excerpt">${esc(p.body.length > 220 ? p.body.slice(0, 220) + '…' : p.body)}</p>
+      </article>`).join('') : `<p class="empty">No posts yet. ${user ? '<a href="#/new">Write the first one.</a>' : '<a href="#/register">Create an account</a> to write the first one.'}</p>`);
+  },
+  async post(id) {
+    const p = await api('/posts/' + id);
+    const mine = user && user.id === p.user_id;
+    return `<a href="#/">Back to all posts</a>
+      <h1 style="margin-top:14px">${esc(p.title)}</h1>
+      <div class="meta">${esc(p.author)} on ${fmt(p.created_at)}${p.updated_at !== p.created_at ? ' (edited)' : ''}</div>
+      ${mine ? `<div class="row" style="margin-top:10px"><a class="btn small ghost" href="#/edit/${p.id}">Edit post</a><button class="btn small danger" id="delPost">Delete post</button></div>` : ''}
+      <div class="body">${esc(p.body)}</div>
+      <section class="comments"><h2>${p.comments.length} comment${p.comments.length === 1 ? '' : 's'}</h2>
+        ${p.comments.map(c => `<div class="comment"><div class="meta">${esc(c.author)} on ${fmt(c.created_at)}</div><p>${esc(c.body)}</p>
+          ${user && (user.id === c.user_id || mine) ? `<button class="btn small danger" data-del="${c.id}">Delete comment</button>` : ''}</div>`).join('') || '<p class="empty">No comments yet.</p>'}
+        ${user ? `<form id="cForm"><label for="cb">Add a comment</label><textarea id="cb" required></textarea><div class="err" id="err"></div><button class="btn">Post comment</button></form>`
+               : `<p><a href="#/login">Log in</a> to join the conversation.</p>`}
+      </section>`;
+  },
+  async editor(id) {
+    if (!user) { location.hash = '#/login'; return ''; }
+    const p = id ? await api('/posts/' + id) : { title: '', body: '' };
+    if (id && p.user_id !== user.id) throw new Error('You can only edit your own posts.');
+    return `<h1>${id ? 'Edit post' : 'Write a post'}</h1><form id="pForm">
+      <label for="t">Title</label><input id="t" value="${esc(p.title)}" required maxlength="200">
+      <label for="b">Body</label><textarea id="b" class="big" required>${esc(p.body)}</textarea>
+      <div class="err" id="err"></div><div class="row"><button class="btn">${id ? 'Save changes' : 'Publish post'}</button><a class="btn ghost" href="#/">Cancel</a></div></form>`;
+  },
+  async login() {
+    return `<div class="card"><h1>Log in</h1><form id="lForm"><label for="i">Username or email</label><input id="i" required autocomplete="username">
+      <label for="pw">Password</label><input id="pw" type="password" required autocomplete="current-password"><div class="err" id="err"></div>
+      <button class="btn">Log in</button></form><p class="meta">New here? <a href="#/register">Create an account</a></p></div>`;
+  },
+  async register() {
+    return `<div class="card"><h1>Create account</h1><form id="rForm"><label for="u">Username</label><input id="u" required autocomplete="username">
+      <label for="e">Email</label><input id="e" type="email" required autocomplete="email">
+      <label for="pw">Password (6+ characters)</label><input id="pw" type="password" required minlength="6" autocomplete="new-password"><div class="err" id="err"></div>
+      <button class="btn">Create account</button></form><p class="meta">Already registered? <a href="#/login">Log in</a></p></div>`;
+  }
+};
+
+function wire(route, arg) {
+  const err = (m) => { const e = $('#err'); if (e) e.textContent = m; };
+  const on = (id, fn) => { const f = $(id); if (f) f.onsubmit = async (ev) => { ev.preventDefault(); try { await fn(); } catch (e) { err(e.message); } }; };
+  on('#lForm', async () => { const r = await api('/auth/login', 'POST', { identifier: $('#i').value, password: $('#pw').value }); setSession(r.token, r.user); location.hash = '#/'; });
+  on('#rForm', async () => { const r = await api('/auth/register', 'POST', { username: $('#u').value, email: $('#e').value, password: $('#pw').value }); setSession(r.token, r.user); location.hash = '#/'; });
+  on('#pForm', async () => {
+    const body = { title: $('#t').value, body: $('#b').value };
+    const p = arg ? await api('/posts/' + arg, 'PUT', body) : await api('/posts', 'POST', body);
+    location.hash = '#/post/' + p.id;
+  });
+  on('#cForm', async () => { await api(`/posts/${arg}/comments`, 'POST', { body: $('#cb').value }); render(); });
+  const dp = $('#delPost');
+  if (dp) dp.onclick = async () => { if (confirm('Delete this post and all its comments?')) { await api('/posts/' + arg, 'DELETE'); location.hash = '#/'; } };
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (confirm('Delete this comment?')) { await api('/comments/' + b.dataset.del, 'DELETE'); render(); }
+  });
+}
+
+async function render() {
+  nav();
+  const [, route = '', arg] = location.hash.slice(1).split('/');
+  const name = { '': 'home', post: 'post', new: 'editor', edit: 'editor', login: 'login', register: 'register' }[route] || 'home';
+  try {
+    $('#view').innerHTML = await views[name](arg);
+    wire(name, arg);
+  } catch (e) {
+    $('#view').innerHTML = `<h1>Can’t show this page</h1><p class="err">${esc(e.message)}</p><a href="#/">Back to all posts</a>`;
+  }
+  window.scrollTo(0, 0);
+}
+addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>
